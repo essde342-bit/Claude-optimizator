@@ -1,0 +1,25 @@
+name: ClaudeOptimizator
+version: 1.0.0
+main: ru.essde.claudeoptimizator.ClaudeOptimizator
+api-version: '1.21'
+author: essde342-bit
+description: Simple player teleport requests for Paper 1.21.4
+commands:
+  s:
+    description: Teleport a player to you (operator only)
+    usage: /s <ник>
+    permission: claudeoptimizator.s
+  tp:
+    description: Send a teleport request or accept one
+    usage: /tp <ник|accept>
+  tpc:
+    description: Accept a pending teleport request
+    usage: /tpc
+  tpd:
+    description: Reject a pending teleport request
+    aliases: [tpdelete]
+    usage: /tpd
+permissions:
+  claudeoptimizator.s:
+    description: Allows use of /s
+    default: op
