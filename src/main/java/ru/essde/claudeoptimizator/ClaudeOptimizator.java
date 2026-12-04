@@ -2,7 +2,6 @@ package ru.essde.claudeoptimizator;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
@@ -20,25 +19,26 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
     private static final long REQUEST_TICKS = 30L * 20L;
     private static final long WARMUP_TICKS = 5L * 20L;
 
-    // Keyed by the player who must accept the request.
     private final Map<UUID, TeleportRequest> requests = new HashMap<>();
-    // One active warmup per requesting player.
     private final Map<UUID, Warmup> warmups = new HashMap<>();
 
     @Override
     public void onEnable() {
-        Objects.requireNonNull(getCommand("s")).setExecutor(this);
-        Objects.requireNonNull(getCommand("tp")).setExecutor(this);
-        Objects.requireNonNull(getCommand("tpd")).setExecutor(this);
-        Objects.requireNonNull(getCommand("tpdelete")).setExecutor(this);
-        Objects.requireNonNull(getCommand("tpc")).setExecutor(this);
+        for (String name : List.of("s", "tp", "tpd", "tpc")) {
+            Objects.requireNonNull(getCommand(name), "Missing command in plugin.yml: " + name)
+                    .setExecutor(this);
+            getCommand(name).setTabCompleter(this);
+        }
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("ClaudeOptimizator enabled.");
     }
 
     @Override
     public void onDisable() {
-        warmups.values().forEach(w -> w.task.cancel());
+        warmups.values().forEach(w -> {
+            if (w.task != null) w.task.cancel();
+        });
+        requests.values().forEach(r -> r.expiry.cancel());
         requests.clear();
         warmups.clear();
     }
@@ -71,7 +71,7 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
             return true;
         }
 
-        if (cmd.equals("tpd") || cmd.equals("tpdelete")) {
+        if (cmd.equals("tpd")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage("Эту команду может использовать только игрок.");
                 return true;
@@ -118,6 +118,7 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
             requester.sendMessage("§cНельзя отправить запрос самому себе.");
             return;
         }
+
         TeleportRequest previous = requests.remove(target.getUniqueId());
         if (previous != null) {
             previous.expiry.cancel();
@@ -152,9 +153,9 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
             target.sendMessage("§cИгрок, отправивший запрос, вышел с сервера.");
             return;
         }
+
         cancelWarmup(requester.getUniqueId(), "§eПредыдущая телепортация отменена.");
-        Location start = requester.getLocation().clone();
-        Warmup warmup = new Warmup(start);
+        Warmup warmup = new Warmup();
         warmups.put(requester.getUniqueId(), warmup);
         requester.sendMessage("§eЗапрос принят! Не двигайтесь 5 секунд — телепортация начнётся автоматически.");
         target.sendMessage("§aВы приняли запрос от " + requester.getName() + ".");
@@ -187,8 +188,7 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
         Location from = event.getFrom();
         Location to = event.getTo();
         if (to == null) return;
-        Warmup warmup = warmups.get(event.getPlayer().getUniqueId());
-        if (warmup == null) return;
+        if (!warmups.containsKey(event.getPlayer().getUniqueId())) return;
 
         // Looking around is allowed. Only a positional change cancels the warmup.
         if (from.getWorld() != to.getWorld() || from.getX() != to.getX()
@@ -217,7 +217,7 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
     private void cancelWarmup(UUID playerId, String message) {
         Warmup warmup = warmups.remove(playerId);
         if (warmup != null) {
-            warmup.task.cancel();
+            if (warmup.task != null) warmup.task.cancel();
             Player player = Bukkit.getPlayer(playerId);
             if (player != null && message != null) player.sendMessage(message);
         }
@@ -242,11 +242,6 @@ public final class ClaudeOptimizator extends JavaPlugin implements Listener, Tab
     private record TeleportRequest(UUID requester, BukkitTask expiry) {}
 
     private static final class Warmup {
-        private final Location start;
         private BukkitTask task;
-
-        private Warmup(Location start) {
-            this.start = start;
-        }
     }
 }
